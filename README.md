@@ -1,117 +1,119 @@
-# 机器人学强化训练与实践 II
+# TurtleBot4 Navigation: RRT\* Global Planning + APF Obstacle Avoidance
 
-TurtleBot4 机器人导航实验代码与报告（ROS 2 Humble）。三个实验逐步构建了一套完整的移动机器人导航系统：
+**English** | [中文](README.zh-CN.md)
 
-**全局路径规划（RRT\*） → 简单路径跟踪 → 人工势场法（APF）动态避障 → ros2 bag 数据记录与分析**
+Coursework and reports for mobile robot navigation on **TurtleBot4** (ROS 2 Humble). The three labs build up one complete navigation stack:
 
-## 目录结构
+**Global planning (RRT\*) → Path following → Artificial Potential Field (APF) dynamic obstacle avoidance → ros2 bag recording and analysis**
+
+## Repository layout
 
 ```
 .
-├── lab_1/                          实验 1：环境安装与机器人操作
-│   ├── 机器人学2强化训练与实践（环境安装与机器人操作指南）.pdf
-│   └── turtlebot4_discovery/       TurtleBot4 发现服务器（Fast DDS）配置脚本
-│       ├── configure_discovery.sh      一键配置脚本（IP、Discovery Server、路由）
-│       ├── setup.bash                  ROS 环境变量
+├── lab_1/                          Lab 1: environment setup and robot operation
+│   ├── 机器人学2强化训练与实践（环境安装与机器人操作指南）.pdf   (setup guide, Chinese)
+│   └── turtlebot4_discovery/       TurtleBot4 Fast DDS discovery server setup
+│       ├── configure_discovery.sh      One-shot setup (IP, Discovery Server, routing)
+│       ├── setup.bash                  ROS environment variables
 │       ├── fastdds_discovery_super_client.xml
-│       ├── ip_route.sh / ip_route.service   开机自动添加 RPi4 路由
-│       └── navigation_launch.py / localization_launch.py   Nav2 启动文件
+│       ├── ip_route.sh / ip_route.service   Adds the RPi4 route on boot
+│       └── navigation_launch.py / localization_launch.py   Nav2 launch files
 │
-├── lab_2/                          实验 2：全局 RRT* 路径规划
-│   ├── 任务要求.txt
-│   ├── 代码说明.md                 详细的设计与调参说明
-│   ├── 实验报告.html / .pdf
-│   ├── ros2_ws/                    ROS 2 工作空间
+├── lab_2/                          Lab 2: global RRT* path planning
+│   ├── 任务要求.txt                Assignment brief (Chinese)
+│   ├── 代码说明.md                 Design and tuning notes (Chinese)
+│   ├── 实验报告.html / .pdf        Lab report (Chinese)
+│   ├── ros2_ws/                    ROS 2 workspace
 │   │   ├── pubsub_package/pubsub_package/
-│   │   │   ├── global.py           全局规划节点：订阅 /map + 目标，发布 /course_agv/global_path
-│   │   │   ├── local.py            路径跟踪节点：前视 + Stanley，发布 /cmd_vel
+│   │   │   ├── global.py           Global planner node: /map + goal -> /course_agv/global_path
+│   │   │   ├── local.py            Path follower: lookahead + Stanley -> /cmd_vel
 │   │   │   └── planner/
-│   │   │       └── rrt_star.py     RRT*（goal bias / choose-parent / rewire / shortcut）
-│   │   └── tools/                  离线测试、bag 录制与分析脚本
-│   ├── 跟踪诊断_20261124/          跟踪误差分析（横向/航向偏差）与图表
-│   ├── 新地图_20261124/            建图结果（map.yaml / map.pgm）
-│   └── 示例_bag输出/               bag 分析报告示例
+│   │   │       └── rrt_star.py     RRT* (goal bias / choose-parent / rewire / shortcut)
+│   │   └── tools/                  Offline tests, bag recording and analysis scripts
+│   ├── 跟踪诊断_20261124/          Tracking error analysis (lateral / heading) and plots
+│   ├── 新地图_20261124/            Saved map (map.yaml / map.pgm)
+│   └── 示例_bag输出/               Sample bag analysis output
 │
-└── lab_3/                          实验 3：全局 RRT* + 人工势场法（APF）动态避障
-    ├── 任务要求.txt
-    ├── 代码说明.md
+└── lab_3/                          Lab 3: global RRT* + APF dynamic obstacle avoidance
+    ├── 任务要求.txt                Assignment brief (Chinese)
+    ├── 代码说明.md                 Design and tuning notes (Chinese)
     ├── ros2_ws/
     │   ├── pubsub_package/pubsub_package/
-    │   │   ├── global.py           持续重规划 + 激光动态障碍进入全局规划
-    │   │   ├── local.py            前视点 + APF，60 Hz 局部控制
+    │   │   ├── global.py           Continuous replanning + laser obstacles in the global planner
+    │   │   ├── local.py            Lookahead target + APF, 60 Hz local control
     │   │   └── planner/
-    │   │       ├── rrt_star.py     沿用实验 2
-    │   │       └── apf.py          人工势场法（引力 + 斥力 + 切向速度）
+    │   │       ├── rrt_star.py     Same as Lab 2
+    │   │       └── apf.py          Artificial Potential Field (attractive + repulsive + tangential)
     │   └── tools/
-    │       ├── test_apf.py         APF 纯局部场景仿真
-    │       ├── test_apf_path.py    全局路径 + APF 动态避障仿真
-    │       └── relocalizer.py      到点自动重定位
-    └── 仿真检验_全局路径.png
+    │       ├── test_apf.py         APF-only scenario simulation
+    │       ├── test_apf_path.py    Global path + APF dynamic avoidance simulation
+    │       └── relocalizer.py      Auto relocalization on arrival
+    └── 仿真检验_全局路径.png         Simulation check of the global path
 ```
 
-## 各实验要点
+## Labs at a glance
 
-### 实验 1：环境与机器人操作
-- 在 Ubuntu 22.04 + ROS 2 Humble 下配置 PC 与 TurtleBot4（RPi4）之间的 DDS 通信；
-- `configure_discovery.sh` 自动生成 Discovery Server 配置、IP 路由 systemd 服务，并写入 `~/.bashrc`。
+### Lab 1: environment and robot operation
+- Sets up DDS communication between the PC and the TurtleBot4 (RPi4) on Ubuntu 22.04 + ROS 2 Humble;
+- `configure_discovery.sh` generates the Discovery Server config, installs the IP-route systemd service and writes it into `~/.bashrc`.
 
-### 实验 2：全局 RRT* 规划
-| 模块 | 算法 | 关键点 |
+### Lab 2: global RRT* planning
+| Module | Algorithm | Key points |
 |---|---|---|
-| 全局 | RRT* | 15% goal bias、步长 0.4 m、邻域 0.9 m 内 choose-parent 与 rewire、视线 shortcut |
-| 跟踪 | 前视 + Stanley | 0.4 m 前视点，最近路径段切线作航向误差，横向误差修正；大偏角时原地转向 |
+| Global | RRT* | 15% goal bias, 0.4 m step, choose-parent and rewire within a 0.9 m neighbourhood, line-of-sight shortcut |
+| Tracking | Lookahead + Stanley | 0.4 m lookahead point, heading error from the nearest path segment's tangent, lateral error correction, in-place turn on large heading error |
 
-- 碰撞检测：障碍点 KD-Tree + 线段 0.05 m 采样，安全距离 `robot_size + safe_dist`；
-- 起点/终点落入障碍时自动就近调整；
-- 本实验不做局部避障，路径前方有临时障碍时机器人不会绕开（实验 3 用 APF 解决）；
-- `tools/test_planners.py` 不依赖 ROS，可离线验证 RRT*；
-- `tools/bag_report.py` / `plot_bag.py` 从 ros2 bag 生成规划耗时、路径长度、速度曲线等报告数据与图。
+- Collision checking: KD-tree over obstacle points + 0.05 m line sampling, clearance `robot_size + safe_dist`;
+- Start/goal inside an obstacle is moved to the nearest free point automatically;
+- No local obstacle avoidance in this lab — a temporary obstacle blocks the robot (solved with APF in Lab 3);
+- `tools/test_planners.py` verifies RRT* offline, without ROS;
+- `tools/bag_report.py` / `plot_bag.py` turn a ros2 bag into planning time, path length and velocity plots.
 
-### 实验 3：全局 RRT* + 局部 APF
-- 全局路径仍由 RRT* 基于静态地图规划，并以约 2–3 s 周期持续重规划；
-- 机器人 1.5 m 内的激光点作为动态障碍加入全局规划（TTL 8 s），路径未被阻挡时跳过重规划；
-- 局部 APF：沿全局路径取 0.4 m 前视点作为引力目标，激光障碍产生斥力，叠加切向速度绕行；
-- 工程细节：静态/动态障碍分离、`/map` Transient Local QoS、未定位不接受路径、AMCL 协方差保护、`/course_agv/stop` 急停服务、APF 力可视化箭头。
+### Lab 3: global RRT* + local APF
+- The global path is still planned by RRT* on the static map and replanned every ~2–3 s;
+- Laser points within 1.5 m become dynamic obstacles for the global planner (TTL 8 s); replanning is skipped while the current path is still clear;
+- Local APF: a 0.4 m lookahead point on the global path is the attractive goal, laser obstacles generate repulsion, and a tangential component steers the robot around them;
+- Engineering details: static/dynamic obstacle separation, Transient Local QoS on `/map`, no path accepted before localization, AMCL covariance guard, `/course_agv/stop` service, APF force markers in RViz.
 
-## 运行方式
+## Running
 
 ```bash
 cd lab_3/ros2_ws
 colcon build
 source install/setup.bash
 
-# 定位（地图路径按实际保存位置修改）
+# Localization (adjust the map path)
 ros2 launch turtlebot4_navigation localization.launch.py map:=/home/wth/map.yaml
 
-# 全局 RRT*
+# Global RRT*
 ros2 run pubsub_package global_pub
 
-# 局部 APF（实验 2 为简单路径跟踪）
+# Local APF (simple path follower in Lab 2)
 ros2 run pubsub_package local_pub
 
 # RViz
 ros2 launch turtlebot4_viz view_robot.launch.py
 ```
 
-RViz 中把 **2D Goal Pose** 的 Topic 改为 `/course_agv/goal`，先用 **2D Pose Estimate** 给初始位姿，再点目标。
+In RViz, change the **2D Goal Pose** topic to `/course_agv/goal`, set the initial pose with **2D Pose Estimate**, then click a goal.
 
-离线测试（无需 ROS / 机器人）：
+Offline tests (no ROS / robot needed):
 
 ```bash
 python3 lab_3/ros2_ws/tools/test_apf.py
 python3 lab_3/ros2_ws/tools/test_apf_path.py
 ```
 
-## ros2 bag 录制与分析
+## ros2 bag recording and analysis
 
 ```bash
-bash tools/record_bag.sh nav lab3_nav_run1     # global / nav / all 三种模式
+bash tools/record_bag.sh nav lab3_nav_run1     # modes: global / nav / all
 python3 tools/bag_report.py ~/bags/lab3_nav_run1 --out ~/bags/lab3_nav_run1/report.md
 python3 tools/plot_bag.py ~/bags/lab3_nav_run1
 ```
 
-## 环境
+## Environment
 
-- Ubuntu 22.04，ROS 2 Humble
-- Python 3.10（依赖 `numpy`、`scipy`）
-- TurtleBot4 Lite（真机 + Gazebo/Ignition 仿真）
+- Ubuntu 22.04, ROS 2 Humble
+- Python 3.10 (`numpy`, `scipy`)
+- TurtleBot4 Lite (real robot and Gazebo/Ignition simulation)
