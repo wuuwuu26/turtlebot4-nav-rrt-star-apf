@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+install/
+log/
+.pytest_cache/
+
+# ROS2 colcon 产物
+*.bag
+*.db3
+
+# macOS 压缩包残留（__MACOSX 目录与 ._ 资源分叉文件）
+__MACOSX/
+._*
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,12 @@
+实验 3：在实验 2 全局规划的基础上加入局部避障
+
+要求：
+1. 全局规划直接使用实验 2 的 RRT* 代码（global.py + planner/rrt_star.py），
+   根据静态地图和 /course_agv/goal 发布 /course_agv/global_path；
+2. 局部避障使用人工势场法（APF），放在 planner/apf.py；
+   local.py 沿全局路径取前视点作为 APF 的局部目标；
+3. 机器人沿全局路径运动时，中途人为加入障碍物（箱子、人员等），
+   APF 用 /scan 激光实时避让，绕过障碍后回到全局路径；
+4. 地图、定位、RViz、ros2 bag 和实验报告要求与实验 2 相同。
+
+运行方式见 ros2_ws/readme.txt，代码结构见 代码说明.md。
