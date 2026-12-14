@@ -354,7 +354,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:1.6rem 0;}
 <h2>6　结论与改进方向</h2>
 <p>本实验完成了从建图、定位、RRT* 全局规划到路径跟踪的完整实机链路。实验表明，限制导航效果的主要因素不是规划算法，而是系统级配置与状态：时间基准、底盘应用与电量、地图质量与定位精度都会直接表现为“路径不对”或“机器人不走”。按“时间—地图—控制”的顺序排查，可以快速定位问题；在控制层，切线 Stanley 跟踪、路径平滑、可调安全距离与到点扫描匹配显著改善了跟踪稳定性。</p>
 <p>从调试过程可以得到三点经验：第一，先确认时间与 TF 一致，再检查地图与定位，否则控制层的调整没有意义；第二，地图质量决定定位上限，建图阶段的驾驶习惯会直接反映到后续导航；第三，控制器的参数应在低速、开阔场景标定，再逐步提高速度与缩小安全距离。</p>
-<p>后续可从四方面改进：一是提高建图质量，控制转向速度并完成闭环，减少射线状自由空间与墙体重影；二是系统化调整 AMCL 粒子数与更新阈值，并对扫描匹配重定位做定量复测；三是将安全距离与速度做成场景自适应参数；四是进入第 3 次课后，用 DWA 局部规划替换简单跟踪器，实现实时避障与更平滑的转弯。</p>
+<p>后续可从四方面改进：一是提高建图质量，控制转向速度并完成闭环，减少射线状自由空间与墙体重影；二是系统化调整 AMCL 粒子数与更新阈值，并对扫描匹配重定位做定量复测；三是将安全距离与速度做成场景自适应参数；四是进入第 3 次课后，用 APF 局部规划替换简单跟踪器，实现实时避障与更平滑的转弯。</p>
 
 <h3>参考资料</h3>
 <ol class="refs">
@@ -364,7 +364,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:1.6rem 0;}
 </ol>
 
 <h2>附录 A　代码结构与话题</h2>
-<p>软件包 <code>pubsub_package</code> 的入口为 <code>global_pub</code> 与 <code>local_pub</code>：前者订阅 <code>/map</code> 与 <code>/course_agv/goal</code>，发布 <code>/course_agv/global_path</code>；后者订阅全局路径与 <code>/scan</code>，发布 <code>/cmd_vel</code>、<code>/course_agv/mid_goal</code> 与 <code>/course_agv/trajectory</code>。规划算法位于 <code>planner/rrt_star.py</code> 与 <code>planner/dwa.py</code>，跟踪与到点重定位逻辑位于 <code>local.py</code>，扫描匹配节点为 <code>tools/relocalizer.py</code>。</p>
+<p>软件包 <code>pubsub_package</code> 的入口为 <code>global_pub</code> 与 <code>local_pub</code>：前者订阅 <code>/map</code> 与 <code>/course_agv/goal</code>，发布 <code>/course_agv/global_path</code>；后者订阅全局路径与 <code>/scan</code>，发布 <code>/cmd_vel</code>、<code>/course_agv/mid_goal</code> 与 <code>/course_agv/trajectory</code>。全局规划算法位于 <code>planner/rrt_star.py</code>，简单路径跟踪与到点重定位逻辑位于 <code>local.py</code>，扫描匹配节点为 <code>tools/relocalizer.py</code>。</p>
 <table>
 <caption>表 6　主要话题</caption>
 <tr><th>话题</th><th>方向</th><th>说明</th></tr>

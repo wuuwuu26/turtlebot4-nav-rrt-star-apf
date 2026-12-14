@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-离线测试 RRT* 与 DWA（不需要启动 ROS）
+离线测试 RRT*（不需要启动 ROS）
 
 用法（在虚拟机里）：
     cd ~/lab2_ws
@@ -20,7 +20,6 @@ import numpy as np
 from scipy.spatial import KDTree
 
 from pubsub_package.planner.rrt_star import RRT_star
-from pubsub_package.planner.dwa import DWA, normalize_angle
 
 
 # ----------------------------------------------------------------------
@@ -112,67 +111,7 @@ def test_rrt_star():
 
 
 # ----------------------------------------------------------------------
-# 测试 2：DWA 闭环仿真
-# ----------------------------------------------------------------------
-def run_dwa_case(name, start, goal, obstacles, steps=400):
-    print("-" * 60)
-    print(f"测试 2：DWA 闭环仿真 —— {name}")
-    dwa = DWA()
-    dwa.config(max_speed=0.5, max_yawrate=0.5, base=0.2)
-
-    x, y, yaw = start
-    v, w = 0.0, 0.0
-    min_d = float('inf')
-    obs = np.asarray(obstacles, dtype=float).reshape(-1, 2)
-    obs = np.vstack([obs, [[100.0, 100.0]]])   # 与框架一致的占位点
-
-    arrived = False
-    for step in range(steps):
-        # 目标 / 障碍物转换到 base_footprint 坐标系
-        dx = goal[0] - x
-        dy = goal[1] - y
-        c, s = math.cos(-yaw), math.sin(-yaw)
-        goal_local = (c * dx - s * dy, s * dx + c * dy)
-        rel = obs - np.array([x, y])
-        obs_local = np.column_stack((c * rel[:, 0] - s * rel[:, 1],
-                                     s * rel[:, 0] + c * rel[:, 1]))
-
-        v, w = dwa.planning((0.0, 0.0, 0.0), (v, w), goal_local, obs_local.tolist())
-
-        x += v * math.cos(yaw) * 0.1
-        y += v * math.sin(yaw) * 0.1
-        yaw = normalize_angle(yaw + w * 0.1)
-
-        # 每步都记录离障碍物的距离（排除占位点）
-        d = min_dist_to_obs([(x, y)], obstacles)
-        min_d = min(min_d, d)
-        if d < 0.2 - 0.02:
-            print(f"  ❌ 第 {step} 步撞上障碍: ({x:.2f}, {y:.2f}), 距离 {d:.3f}")
-            assert False, "DWA 撞到障碍物"
-
-        if math.hypot(goal[0] - x, goal[1] - y) < 0.3:
-            arrived = True
-            break
-
-    dist = math.hypot(goal[0] - x, goal[1] - y)
-    print(f"  步数 {step + 1}, 终点误差 {dist:.2f} m, 全程离障碍最近 {min_d:.3f} m")
-    assert arrived, f"没到达目标，剩余 {dist:.2f} m"
-    print(f"  ✅ DWA 通过（{name}）")
-
-
-def test_dwa():
-    # 场景 1：前方偏右一个圆柱障碍，需要绕过去
-    obs = box_points(2.0, 0.6, 0.35)
-    obs += line_points(0.0, 1.5, 5.0, 1.5)     # 一侧墙
-    run_dwa_case("绕开前方障碍", start=(0.0, 0.0, 0.0), goal=(4.0, 0.0), obstacles=obs)
-
-    # 场景 2：障碍物正对前方，考验减速/绕行
-    obs = box_points(1.5, 0.0, 0.3)
-    run_dwa_case("正前方障碍", start=(0.0, 0.0, 0.0), goal=(4.0, 0.0), obstacles=obs, steps=600)
-
-
-# ----------------------------------------------------------------------
-# 测试 3（可选）：用真实保存的栅格地图跑 RRT*
+# 测试 2（可选）：用真实保存的栅格地图跑 RRT*
 # ----------------------------------------------------------------------
 def load_pgm(path):
     with open(path, 'rb') as f:
@@ -189,7 +128,7 @@ def load_pgm(path):
 def test_real_map(yaml_path):
     import yaml
     print("=" * 60)
-    print(f"测试 3：真实地图 {yaml_path}")
+    print(f"测试 2：真实地图 {yaml_path}")
     with open(yaml_path, 'r') as f:
         meta = yaml.safe_load(f)
     pgm = os.path.join(os.path.dirname(os.path.abspath(yaml_path)), meta['image'])
@@ -234,7 +173,6 @@ def main():
     args = parser.parse_args()
 
     test_rrt_star()
-    test_dwa()
     if args.map:
         test_real_map(args.map)
     print("=" * 60)

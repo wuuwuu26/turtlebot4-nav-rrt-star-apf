@@ -15,9 +15,6 @@ from rclpy.qos import qos_profile_sensor_data
 
 from sensor_msgs.msg import LaserScan
 from threading import Lock, Thread
-# import planner
-# Import your own planner
-from pubsub_package.planner.dwa import DWA
 
 class LocalPlanner(Node):
     def __init__(self, real):
@@ -38,12 +35,6 @@ class LocalPlanner(Node):
         self.ob = [(100.0, 100.0)]      # 激光障碍点（base_footprint）
         self.plan_ob = np.array(self.ob)
         self.goal_dis = float('inf')    # 到路径终点的距离
-
-        self.planner = DWA()  # Initialize planner
-        self.planner.config(max_speed=self.V_X, max_yawrate=self.V_W, base=self.robot_size)
-        # 第 2 次课：False，只跟踪全局路径（简单控制器）
-        # 第 3 次课：True，使用 DWA 局部规划
-        self.use_dwa = False
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -119,63 +110,52 @@ class LocalPlanner(Node):
             self.publish_velocity(zero=True)
             return
 
-        # 第 2 次课：只基于全局规划器导航 —— 简单路径跟踪
-        # 第 3 次课：use_dwa=True，改用 DWA 局部规划
-        if self.use_dwa:
-            u = self.planner.planning(
-                pose=self.plan_s[:3],
-                velocity=self.plan_s[3:],
-                goal=self.plan_goal,
-                points_cloud=self.plan_ob.tolist(),
-            )
-            self.vx = max(min(u[0], self.V_X), -self.V_X)
-            self.vw = max(min(u[1], self.V_W), -self.V_W)
+        # 只基于全局规划器导航 —— 简单路径跟踪
+        # 用“窗口内最近路径段的切线”作为航向误差（Stanley），
+        # 避免纯前视点造成的“切内弯”；窗口限制防止最近点跳段导致打转
+        dx = self.plan_goal[0] - self.plan_s[0]
+        dy = self.plan_goal[1] - self.plan_s[1]
+        alpha = math.atan2(dy, dx)
+        psi = alpha
+        e = 0.0
+        n = len(self.path.poses)
+        if n >= 2:
+            lo = max(0, self.goal_index - 10)
+            hi = min(n - 1, self.goal_index + 20)
+            best_i, best_d = lo, float('inf')
+            for i in range(lo, hi + 1):
+                p = self.path.poses[i].pose.position
+                d = (p.x - self.x) ** 2 + (p.y - self.y) ** 2
+                if d < best_d:
+                    best_d, best_i = d, i
+            i0 = max(0, best_i - 1)
+            i1 = min(n - 1, best_i + 1)
+            p0 = self.path.poses[i0].pose.position
+            p1 = self.path.poses[i1].pose.position
+            tx = p1.x - p0.x
+            ty = p1.y - p0.y
+            tn = math.hypot(tx, ty)
+            if tn > 1e-9:
+                tx /= tn
+                ty /= tn
+                pn = self.path.poses[best_i].pose.position
+                psi = math.atan2(ty, tx) - self.yaw
+                psi = (psi + math.pi) % (2.0 * math.pi) - math.pi
+                e = tx * (self.y - pn.y) - ty * (self.x - pn.x)
+
+        if abs(psi) > 0.6:
+            # 航向偏差过大（>约34°）：原地转向
+            v = 0.0
+            w = 2.0 * psi
         else:
-            # 用“窗口内最近路径段的切线”作为航向误差（Stanley），
-            # 避免纯前视点造成的“切内弯”；窗口限制防止最近点跳段导致打转
-            dx = self.plan_goal[0] - self.plan_s[0]
-            dy = self.plan_goal[1] - self.plan_s[1]
-            alpha = math.atan2(dy, dx)
-            psi = alpha
-            e = 0.0
-            n = len(self.path.poses)
-            if n >= 2:
-                lo = max(0, self.goal_index - 10)
-                hi = min(n - 1, self.goal_index + 20)
-                best_i, best_d = lo, float('inf')
-                for i in range(lo, hi + 1):
-                    p = self.path.poses[i].pose.position
-                    d = (p.x - self.x) ** 2 + (p.y - self.y) ** 2
-                    if d < best_d:
-                        best_d, best_i = d, i
-                i0 = max(0, best_i - 1)
-                i1 = min(n - 1, best_i + 1)
-                p0 = self.path.poses[i0].pose.position
-                p1 = self.path.poses[i1].pose.position
-                tx = p1.x - p0.x
-                ty = p1.y - p0.y
-                tn = math.hypot(tx, ty)
-                if tn > 1e-9:
-                    tx /= tn
-                    ty /= tn
-                    pn = self.path.poses[best_i].pose.position
-                    psi = math.atan2(ty, tx) - self.yaw
-                    psi = (psi + math.pi) % (2.0 * math.pi) - math.pi
-                    e = tx * (self.y - pn.y) - ty * (self.x - pn.x)
+            # 转弯时降速
+            speed_scale = max(0.15, 1.0 - 1.5 * abs(psi))
+            v = self.V_X * speed_scale * max(0.3, math.cos(psi))
+            # 切线航向 + Stanley 横向误差
+            w = 2.0 * psi - math.atan2(1.0 * e, v + 0.1)
 
-            if abs(psi) > 0.6:
-                # 航向偏差过大（>约34°）：原地转向
-                v = 0.0
-                w = 2.0 * psi
-            else:
-                # 转弯时降速
-                speed_scale = max(0.15, 1.0 - 1.5 * abs(psi))
-                v = self.V_X * speed_scale * max(0.3, math.cos(psi))
-                # 切线航向 + Stanley 横向误差
-                w = 2.0 * psi - math.atan2(1.0 * e, v + 0.1)
-
-            self.vx = max(min(v, self.V_X), -self.V_X)
-            self.vw = max(min(w, self.V_W), -self.V_W)
+        self.vx = max(min(v, self.V_X), -self.V_X)
+        self.vw = max(min(w, self.V_W), -self.V_W)
 
         # 第 2 次课：只基于全局规划器导航，不做实时避障/停车保护
         self.get_logger().info(f"v: {self.vx:.3f}, w: {self.vw:.3f}")

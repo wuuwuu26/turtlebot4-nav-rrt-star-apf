@@ -2,7 +2,7 @@
 
 TurtleBot4 机器人导航实验代码与报告（ROS 2 Humble）。三个实验逐步构建了一套完整的移动机器人导航系统：
 
-**全局路径规划（RRT\*） → 局部路径跟踪（DWA / APF） → 动态避障 → ros2 bag 数据记录与分析**
+**全局路径规划（RRT\*） → 简单路径跟踪 → 人工势场法（APF）动态避障 → ros2 bag 数据记录与分析**
 
 ## 目录结构
 
@@ -17,17 +17,16 @@ TurtleBot4 机器人导航实验代码与报告（ROS 2 Humble）。三个实验
 │       ├── ip_route.sh / ip_route.service   开机自动添加 RPi4 路由
 │       └── navigation_launch.py / localization_launch.py   Nav2 启动文件
 │
-├── lab_2/                          实验 2：全局 RRT* 规划 + DWA 局部规划
+├── lab_2/                          实验 2：全局 RRT* 路径规划
 │   ├── 任务要求.txt
 │   ├── 代码说明.md                 详细的设计与调参说明
 │   ├── 实验报告.html / .pdf
 │   ├── ros2_ws/                    ROS 2 工作空间
 │   │   ├── pubsub_package/pubsub_package/
 │   │   │   ├── global.py           全局规划节点：订阅 /map + 目标，发布 /course_agv/global_path
-│   │   │   ├── local.py            局部规划节点：跟踪路径，发布 /cmd_vel
+│   │   │   ├── local.py            路径跟踪节点：前视 + Stanley，发布 /cmd_vel
 │   │   │   └── planner/
-│   │   │       ├── rrt_star.py     RRT*（goal bias / choose-parent / rewire / shortcut）
-│   │   │       └── dwa.py          动态窗口法（Dynamic Window Approach）
+│   │   │       └── rrt_star.py     RRT*（goal bias / choose-parent / rewire / shortcut）
 │   │   └── tools/                  离线测试、bag 录制与分析脚本
 │   ├── 跟踪诊断_20261124/          跟踪误差分析（横向/航向偏差）与图表
 │   ├── 新地图_20261124/            建图结果（map.yaml / map.pgm）
@@ -56,15 +55,16 @@ TurtleBot4 机器人导航实验代码与报告（ROS 2 Humble）。三个实验
 - 在 Ubuntu 22.04 + ROS 2 Humble 下配置 PC 与 TurtleBot4（RPi4）之间的 DDS 通信；
 - `configure_discovery.sh` 自动生成 Discovery Server 配置、IP 路由 systemd 服务，并写入 `~/.bashrc`。
 
-### 实验 2：全局规划 + 局部跟踪
+### 实验 2：全局 RRT* 规划
 | 模块 | 算法 | 关键点 |
 |---|---|---|
 | 全局 | RRT* | 15% goal bias、步长 0.4 m、邻域 0.9 m 内 choose-parent 与 rewire、视线 shortcut |
-| 局部 | DWA | 动态窗口速度采样、前向仿真 1.5 s、方位角/速度/障碍代价、卡死时原地转向恢复 |
+| 跟踪 | 前视 + Stanley | 0.4 m 前视点，最近路径段切线作航向误差，横向误差修正；大偏角时原地转向 |
 
 - 碰撞检测：障碍点 KD-Tree + 线段 0.05 m 采样，安全距离 `robot_size + safe_dist`；
 - 起点/终点落入障碍时自动就近调整；
-- `tools/test_planners.py` 不依赖 ROS，可离线验证规划器；
+- 本实验不做局部避障，路径前方有临时障碍时机器人不会绕开（实验 3 用 APF 解决）；
+- `tools/test_planners.py` 不依赖 ROS，可离线验证 RRT*；
 - `tools/bag_report.py` / `plot_bag.py` 从 ros2 bag 生成规划耗时、路径长度、速度曲线等报告数据与图。
 
 ### 实验 3：全局 RRT* + 局部 APF
@@ -86,7 +86,7 @@ ros2 launch turtlebot4_navigation localization.launch.py map:=/home/wth/map.yaml
 # 全局 RRT*
 ros2 run pubsub_package global_pub
 
-# 局部 APF（实验 2 为 DWA）
+# 局部 APF（实验 2 为简单路径跟踪）
 ros2 run pubsub_package local_pub
 
 # RViz
